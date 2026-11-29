@@ -9,10 +9,17 @@ const router = express.Router();
 
 router.get('/categories', async (req, res) => {
   try {
-    const categories = await prisma.category.findMany({
+    let categories = await prisma.category.findMany({
       orderBy: { id: 'asc' },
       select: { id: true, name: true, icon: true },
     });
+    if (categories.length === 0) {
+      await ensureMenuData({ forceRefresh: false });
+      categories = await prisma.category.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, name: true, icon: true },
+      });
+    }
     if (categories.length > 0) {
       return res.json(categories);
     }
@@ -47,6 +54,16 @@ router.get('/', async (req, res) => {
       where,
       orderBy: [{ popular: 'desc' }, { rating: 'desc' }],
     });
+
+    // If database has 0 items and no filters were applied, auto-seed and reload
+    if (items.length === 0 && !search && !category && !popular) {
+      console.log('Menu table is empty, triggering automatic menu sync...');
+      await ensureMenuData({ forceRefresh: false });
+      items = await prisma.menuItem.findMany({
+        where,
+        orderBy: [{ popular: 'desc' }, { rating: 'desc' }],
+      });
+    }
 
     if (search && items.length === 0) {
       try {

@@ -1,11 +1,12 @@
 const express = require('express');
 const prisma = require('../prisma');
+const { ensureMenuData } = require('../db');
 
 const router = express.Router();
 
 router.get('/', async (req, res) => {
   try {
-    const restaurants = await prisma.restaurant.findMany({
+    let restaurants = await prisma.restaurant.findMany({
       orderBy: { id: 'asc' },
       select: {
         id: true,
@@ -16,6 +17,23 @@ router.get('/', async (req, res) => {
         emoji: true,
       },
     });
+
+    if (restaurants.length === 0) {
+      console.log('Restaurants table is empty, triggering automatic sync...');
+      await ensureMenuData({ forceRefresh: false });
+      restaurants = await prisma.restaurant.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          cuisine: true,
+          rating: true,
+          time: true,
+          emoji: true,
+        },
+      });
+    }
+
     res.json(restaurants);
   } catch (err) {
     console.error('Fetch restaurants error:', err);
