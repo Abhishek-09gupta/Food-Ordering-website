@@ -1,7 +1,7 @@
 /* ---------------- API CONFIG ---------------- */
 // The frontend and backend now run as separate apps on different ports/origins.
 // Change this if you deploy the backend somewhere other than localhost:4000.
-const API_BASE = 'https://food-order-backend-2-cqh2.onrender.com/api';
+const API_BASE = 'https://tastyhub-backend.onrender.com/api';
 
 /* Guest id persists in localStorage so a cart survives refreshes even before login */
 function getGuestId() {
