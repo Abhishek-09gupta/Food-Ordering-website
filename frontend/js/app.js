@@ -160,7 +160,10 @@ async function renderPopular() {
   const row = document.getElementById('popularRow');
   try {
     const items = await api('/menu?popular=true');
-    window.heroImages = (items || []).slice(0, 3).map((item) => item.image || item.image_url || item.img || item.strMealThumb).filter(Boolean);
+    window.heroImages = [
+      ...(items || []).slice(0, 3).map((item) => item.image || item.image_url || item.img || item.strMealThumb).filter(Boolean),
+      'image/featured-dish.jpg',
+    ];
     failedHeroImages.clear();
     renderHeroCarousel();
     row.innerHTML = items.slice(0, 4).map(foodCardHTML).join('');
