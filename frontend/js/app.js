@@ -53,6 +53,13 @@ let menuItems = [];
 let favoriteIds = new Set();
 let cartData = { items: [], totals: { subtotal: 0, deliveryFee: 0, tax: 0, total: 0 } };
 const failedHeroImages = new Set();
+const HERO_IMAGE_INTERVAL = 1750;
+let heroImageIndex = 0;
+const HERO_IMAGES = [
+  'image/featured-dish.jpg',
+  'image/dish-salad.jpg',
+  'image/dish-burger.jpg',
+];
 
 let uiState = { activeCategory: 'all', search: '', showingFavoritesOnly: false };
 
@@ -72,7 +79,7 @@ function renderHeroCarousel() {
   if (!container) return;
   const heroImages = Array.isArray(window.heroImages) ? window.heroImages.filter(Boolean) : [];
   if (heroImages.length) {
-    const idx = Math.floor(Date.now() / 2500) % heroImages.length;
+    const idx = heroImageIndex % heroImages.length;
     const imageSrc = [...heroImages.slice(idx), ...heroImages.slice(0, idx)]
       .find((src) => !failedHeroImages.has(src));
     if (imageSrc) {
@@ -160,11 +167,9 @@ async function renderPopular() {
   const row = document.getElementById('popularRow');
   try {
     const items = await api('/menu?popular=true');
-    window.heroImages = [
-      ...(items || []).slice(0, 3).map((item) => item.image || item.image_url || item.img || item.strMealThumb).filter(Boolean),
-      'image/featured-dish.jpg',
-    ];
+    window.heroImages = HERO_IMAGES;
     failedHeroImages.clear();
+    heroImageIndex = 0;
     renderHeroCarousel();
     row.innerHTML = items.slice(0, 4).map(foodCardHTML).join('');
     attachCardEvents(row);
@@ -650,7 +655,11 @@ async function init() {
   updateAccountIcon();
   updatePaymentUi();
   renderHeroCarousel();
-  window.setInterval(renderHeroCarousel, 2500);
+  window.setInterval(() => {
+    const heroImages = Array.isArray(window.heroImages) ? window.heroImages.filter(Boolean) : [];
+    if (heroImages.length) heroImageIndex = (heroImageIndex + 1) % heroImages.length;
+    renderHeroCarousel();
+  }, HERO_IMAGE_INTERVAL);
   try {
     [categories, restaurants] = await Promise.all([
       api('/menu/categories'),
