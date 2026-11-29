@@ -1,91 +1,116 @@
 const express = require('express');
-const db = require('../db');
+const prisma = require('../prisma');
 const mealdb = require('../mealdbClient');
+const { ensureMenuData } = require('../db');
 const { CATEGORIES } = require('../sync');
+const { formatMenuItem, enrichImages } = require('../utils/format');
 
 const router = express.Router();
 
-const IMAGE_OVERRIDES = {
-  'Chicken Biryani': 'https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?auto=format&fit=crop&w=900&q=80',
-  'Butter Chicken': 'https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?auto=format&fit=crop&w=900&q=80',
-  'Paneer Tikka': 'https://images.unsplash.com/photo-1615937691194-97dbd3f3f1a4?auto=format&fit=crop&w=900&q=80',
-  'Vegetable Korma': 'https://images.unsplash.com/photo-1565557623262-b51c2513a641?auto=format&fit=crop&w=900&q=80',
-  'Mango Kulfi': 'https://images.unsplash.com/photo-1574484284002-952d924569dd?auto=format&fit=crop&w=900&q=80',
-  'General Tso\'s Chicken': 'https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=900&q=80',
-  'Crème Brûlée': 'https://images.unsplash.com/photo-1551024601-bec78aea704b?auto=format&fit=crop&w=900&q=80',
-};
-
-function enrichImages(items) {
-  return items.map((item) => {
-    const override = IMAGE_OVERRIDES[item.name];
-    const image = override || item.image || item.image_url || item.img || item.strMealThumb || null;
-    return image ? { ...item, image } : item;
-  });
-}
-
-router.get('/categories', (req, res) => {
-  res.json(CATEGORIES);
+router.get('/categories', async (req, res) => {
+  try {
+    const categories = await prisma.category.findMany({
+      orderBy: { id: 'asc' },
+      select: { id: true, name: true, icon: true },
+    });
+    if (categories.length > 0) {
+      return res.json(categories);
+    }
+    res.json(CATEGORIES);
+  } catch (err) {
+    console.warn('Could not read categories from DB, using default list:', err.message);
+    res.json(CATEGORIES);
+  }
 });
 
 router.get('/', async (req, res) => {
-  const { category, search, popular } = req.query;
-  let items = db.get('menuItems').value();
+  try {
+    const { category, search, popular } = req.query || {};
+    const where = {};
 
-  if (category && category !== 'all') {
-    items = items.filter((m) => m.cat === category);
-  }
-  if (popular === 'true') {
-    items = items.filter((m) => m.popular);
-  }
-  if (search) {
-    const q = search.toLowerCase().trim();
-    const localMatches = items.filter((m) => {
-      const haystack = `${m.name} ${m.cat} ${m.rest}`.toLowerCase();
-      return haystack.includes(q);
+    if (category && category !== 'all') {
+      where.cat = String(category);
+    }
+    if (popular === 'true') {
+      where.popular = true;
+    }
+    if (search) {
+      const q = String(search).trim();
+      where.OR = [
+        { name: { contains: q, mode: 'insensitive' } },
+        { cat: { contains: q, mode: 'insensitive' } },
+        { rest: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+
+    let items = await prisma.menuItem.findMany({
+      where,
+      orderBy: [{ popular: 'desc' }, { rating: 'desc' }],
     });
-    if (localMatches.length > 0) {
-      items = localMatches;
-    } else {
+
+    if (search && items.length === 0) {
       try {
+        const q = String(search).trim();
         const results = await mealdb.searchMeals(q);
-        items = await Promise.all(results.slice(0, 8).map(async (meal) => {
-          const details = await mealdb.getMealDetails(meal.idMeal).catch(() => null);
-          const area = details?.strArea || 'Indian';
-          const catName = details?.strCategory || 'Vegetarian';
-          const price = 149 + ((meal.idMeal || '1').split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 8) * 25;
-          return {
-            id: parseInt(meal.idMeal, 10),
-            name: meal.strMeal,
-            cat: catName,
-            restId: 1,
-            rest: area,
-            price,
-            rating: 4.4,
-            image: meal.strMealThumb,
-            emoji: '🍽️',
-            veg: catName === 'Vegetarian' || catName === 'Dessert' || catName === 'Breakfast',
-            popular: true,
-            source: 'themealdb',
-          };
-        }));
+        items = await Promise.all(
+          results.slice(0, 8).map(async (meal) => {
+            const details = await mealdb.getMealDetails(meal.idMeal).catch(() => null);
+            const area = details?.strArea || 'Indian';
+            const catName = details?.strCategory || 'Vegetarian';
+            const price = 149 + ((meal.idMeal || '1').split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 8) * 25;
+            return {
+              id: parseInt(meal.idMeal, 10),
+              name: meal.strMeal,
+              cat: catName,
+              restId: 1,
+              rest: area,
+              price,
+              rating: 4.4,
+              image: meal.strMealThumb,
+              emoji: '🍽️',
+              veg: catName === 'Vegetarian' || catName === 'Dessert' || catName === 'Breakfast',
+              popular: true,
+              source: 'themealdb',
+            };
+          })
+        );
       } catch (err) {
         items = [];
       }
     }
+
+    res.json(enrichImages(items.map(formatMenuItem)));
+  } catch (err) {
+    console.error('Fetch menu error:', err);
+    res.status(500).json({ error: 'Failed to fetch menu items' });
   }
-  res.json(enrichImages(items));
 });
 
-router.get('/:id', (req, res) => {
-  const item = db.get('menuItems').find({ id: parseInt(req.params.id) }).value();
-  if (!item) return res.status(404).json({ error: 'Item not found' });
-  res.json(enrichImages([item])[0]);
+router.get('/:id', async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'Invalid item ID' });
+
+    const item = await prisma.menuItem.findUnique({
+      where: { id },
+    });
+    if (!item) return res.status(404).json({ error: 'Item not found' });
+    res.json(enrichImages([formatMenuItem(item)])[0]);
+  } catch (err) {
+    console.error('Fetch menu item error:', err);
+    res.status(500).json({ error: 'Failed to fetch menu item' });
+  }
 });
 
-/** Re-pull fresh data from TheMealDB on demand (e.g. hit this after deploying). */
+/** Re-pull fresh data from TheMealDB on demand */
 router.post('/sync', async (req, res) => {
-  const result = await db.ensureMenuData({ forceRefresh: true });
-  res.json(result);
+  try {
+    const result = await ensureMenuData({ forceRefresh: true });
+    res.json(result);
+  } catch (err) {
+    console.error('Sync error:', err);
+    res.status(500).json({ error: 'Failed to synchronize menu items', message: err.message });
+  }
 });
 
 module.exports = router;

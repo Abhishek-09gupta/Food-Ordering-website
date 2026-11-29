@@ -1,0 +1,256 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  carts        Cart[]
+  favorites    Favorite[]
+  orders       Order[]
+  addresses    Address[]
+  reviews      Review[]
+
+  @@map("users")
+}
+
+model Restaurant {
+  id        Int        @id
+  name      String     @unique
+  cuisine   String
+  rating    Float      @default(4.0)
+  time      String     @default("20-30 min")
+  emoji     String     @default("🍽️")
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  menuItems MenuItem[]
+
+  @@map("restaurants")
+}
+
+model Category {
+  id        String     @id
+  name      String
+  icon      String     @default("🍽️")
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  menuItems MenuItem[]
+
+  @@map("categories")
+}
+
+model MenuItem {
+  id         Int        @id
+  name       String
+  cat        String
+  category   Category   @relation(fields: [cat], references: [id], onDelete: Cascade)
+  restId     Int        @map("rest_id")
+  restaurant Restaurant @relation(fields: [restId], references: [id], onDelete: Cascade)
+  rest       String
+  price      Decimal    @db.Decimal(10, 2)
+  rating     Float      @default(4.0)
+  image      String?    @default("")
+  emoji      String     @default("🍽️")
+  veg        Boolean    @default(false)
+  popular    Boolean    @default(false)
+  source     String     @default("themealdb")
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+  favorites  Favorite[]
+  reviews    Review[]
+
+  @@index([cat])
+  @@index([restId])
+  @@index([popular])
+  @@index([name])
+  @@map("menu_items")
+}
+
+model Cart {
+  id        String     @id @default(cuid())
+  ownerKey  String     @unique @map("owner_key")
+  userId    String?    @map("user_id")
+  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  items     CartItem[]
+
+  @@index([ownerKey])
+  @@index([userId])
+  @@map("carts")
+}
+
+model CartItem {
+  id         String   @id @default(cuid())
+  cartId     String   @map("cart_id")
+  cart       Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  menuItemId Int      @map("menu_item_id")
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  qty        Int      @default(1)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@unique([cartId, menuItemId])
+  @@index([cartId])
+  @@index([menuItemId])
+  @@map("cart_items")
+}
+
+model Favorite {
+  id         String   @id @default(cuid())
+  ownerKey   String   @map("owner_key")
+  userId     String?  @map("user_id")
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  menuItemId Int      @map("menu_item_id")
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([ownerKey, menuItemId])
+  @@index([ownerKey])
+  @@index([userId])
+  @@index([menuItemId])
+  @@map("favorites")
+}
+
+model Order {
+  id          String      @id
+  ownerKey    String      @map("owner_key")
+  userId      String?     @map("user_id")
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  status      String      @default("placed")
+  subtotal    Decimal     @db.Decimal(10, 2)
+  deliveryFee Decimal     @default(29.00) @map("delivery_fee") @db.Decimal(10, 2)
+  tax         Decimal     @db.Decimal(10, 2)
+  total       Decimal     @db.Decimal(10, 2)
+  payment     String      @default("cod")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+  cancelledAt DateTime?   @map("cancelled_at")
+
+  items       OrderItem[]
+  address     Address?
+  payments    Payment[]
+  delivery    Delivery?
+
+  @@index([ownerKey])
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id         String    @id @default(cuid())
+  orderId    String    @map("order_id")
+  order      Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId Int?      @map("menu_item_id")
+  menuItem   MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  name       String
+  cat        String?
+  restId     Int?      @map("rest_id")
+  rest       String?
+  price      Decimal   @db.Decimal(10, 2)
+  rating     Float?
+  image      String?   @default("")
+  emoji      String?   @default("🍽️")
+  veg        Boolean?  @default(false)
+  popular    Boolean?  @default(false)
+  source     String?   @default("themealdb")
+  qty        Int       @default(1)
+  lineTotal  Decimal   @map("line_total") @db.Decimal(10, 2)
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([orderId])
+  @@index([menuItemId])
+  @@map("order_items")
+}
+
+model Address {
+  id        String   @id @default(cuid())
+  orderId   String   @unique @map("order_id")
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  userId    String?  @map("user_id")
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name      String
+  phone     String
+  line1     String
+  line2     String?  @default("")
+  city      String
+  pin       String
+  notes     String?  @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([orderId])
+  @@index([userId])
+  @@map("addresses")
+}
+
+model Payment {
+  id        String   @id @default(cuid())
+  orderId   String   @map("order_id")
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method    String
+  status    String   @default("completed")
+  amount    Decimal  @db.Decimal(10, 2)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+model Delivery {
+  id             String   @id @default(cuid())
+  orderId        String   @unique @map("order_id")
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status         String   @default("placed")
+  estimatedTime  String?  @default("25-35 min") @map("estimated_time")
+  currentStep    String?  @default("placed") @map("current_step")
+  completedSteps Json?    @map("completed_steps")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([orderId])
+  @@map("deliveries")
+}
+
+model Review {
+  id         String    @id @default(cuid())
+  userId     String?   @map("user_id")
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  menuItemId Int?      @map("menu_item_id")
+  menuItem   MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  rating     Float
+  comment    String?
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@index([menuItemId])
+  @@index([userId])
+  @@map("reviews")
+}
+
+model SyncMeta {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("sync_meta")
+}

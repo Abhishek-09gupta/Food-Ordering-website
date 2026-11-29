@@ -2,7 +2,8 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 
-const db = require('./src/db');
+const prisma = require('./src/prisma');
+const { ensureMenuData } = require('./src/db');
 const authRoutes = require('./src/routes/auth');
 const restaurantRoutes = require('./src/routes/restaurants');
 const menuRoutes = require('./src/routes/menu');
@@ -13,7 +14,7 @@ const orderRoutes = require('./src/routes/orders');
 const app = express();
 const PORT = process.env.PORT || 4000;
 
-app.use(cors()); // frontend runs on a different origin/port, so CORS must be open
+app.use(cors());
 app.use(express.json());
 
 app.use('/api/auth', authRoutes);
@@ -23,14 +24,43 @@ app.use('/api/cart', cartRoutes);
 app.use('/api/favorites', favoriteRoutes);
 app.use('/api/orders', orderRoutes);
 
-app.get('/api/health', (req, res) => res.json({ ok: true }));
+app.get('/api/health', async (req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ ok: true, database: 'connected' });
+  } catch (err) {
+    res.status(503).json({ ok: false, database: 'disconnected', error: err.message });
+  }
+});
 
 async function start() {
-  // Pull real menu data from TheMealDB on each startup so the storefront stays in sync.
-  await db.ensureMenuData({ forceRefresh: true });
-  app.listen(PORT, () => {
-    console.log(`TastyHub API running on http://localhost:${PORT}`);
+  try {
+    // Attempt database connection check
+    await prisma.$connect();
+    console.log('Connected to PostgreSQL database successfully.');
+
+    // Ensure menu data is synced from TheMealDB or database cache
+    await ensureMenuData({ forceRefresh: false });
+  } catch (err) {
+    console.warn('Database initialization warning:', err.message);
+    console.warn('Ensure DATABASE_URL is configured correctly in .env.');
+  }
+
+  const server = app.listen(PORT, () => {
+    console.log(`TastyHub API running on port ${PORT}`);
   });
+
+  const shutdown = async () => {
+    console.log('Shutting down gracefully...');
+    server.close(async () => {
+      await prisma.$disconnect();
+      console.log('PostgreSQL client disconnected. Process terminated.');
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 start();

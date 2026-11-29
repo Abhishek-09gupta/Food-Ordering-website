@@ -1,21 +1,39 @@
 {
   "name": "backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "TastyHub Food Ordering Backend with PostgreSQL and Prisma ORM",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "build": "prisma generate",
+    "postinstall": "prisma generate",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate deploy",
+    "db:seed": "node prisma/seed.js",
+    "db:migrate-lowdb": "node prisma/migrateFromLowdb.js",
+    "test": "node test/sanity.js"
   },
-  "keywords": [],
+  "prisma": {
+    "seed": "node prisma/seed.js"
+  },
+  "keywords": [
+    "food-ordering",
+    "express",
+    "postgresql",
+    "prisma"
+  ],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "jsonwebtoken": "^9.0.3",
-    "lowdb": "^1.0.0"
+    "jsonwebtoken": "^9.0.3"
+  },
+  "devDependencies": {
+    "prisma": "^6.19.3"
   }
 }

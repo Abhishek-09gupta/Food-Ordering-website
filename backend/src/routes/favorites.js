@@ -1,30 +1,71 @@
 const express = require('express');
-const db = require('../db');
+const prisma = require('../prisma');
 const { identify } = require('../middleware/auth');
+const { formatMenuItem } = require('../utils/format');
 
 const router = express.Router();
 router.use(identify);
 
-router.get('/', (req, res) => {
-  const ids = db.get(`favorites.${req.ownerKey}`).value() || [];
-  const items = db.get('menuItems').filter((m) => ids.includes(m.id)).value();
-  res.json(items);
+router.get('/', async (req, res) => {
+  try {
+    const favorites = await prisma.favorite.findMany({
+      where: { ownerKey: req.ownerKey },
+      include: { menuItem: true },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const items = favorites
+      .filter((f) => f.menuItem)
+      .map((f) => formatMenuItem(f.menuItem));
+
+    res.json(items);
+  } catch (err) {
+    console.error('Fetch favorites error:', err);
+    res.status(500).json({ error: 'Failed to retrieve favorites' });
+  }
 });
 
-router.post('/:itemId', (req, res) => {
-  const itemId = parseInt(req.params.itemId);
-  const path = `favorites.${req.ownerKey}`;
-  if (!db.has(path).value()) db.set(path, []).write();
+router.post('/:itemId', async (req, res) => {
+  try {
+    const itemId = parseInt(req.params.itemId, 10);
+    if (isNaN(itemId)) return res.status(400).json({ error: 'Invalid itemId' });
 
-  const current = db.get(path).value();
-  let updated;
-  if (current.includes(itemId)) {
-    updated = current.filter((id) => id !== itemId);
-  } else {
-    updated = [...current, itemId];
+    const item = await prisma.menuItem.findUnique({ where: { id: itemId } });
+    if (!item) return res.status(404).json({ error: 'Menu item not found' });
+
+    const userId = req.user ? String(req.user.id) : null;
+
+    const existing = await prisma.favorite.findUnique({
+      where: {
+        ownerKey_menuItemId: {
+          ownerKey: req.ownerKey,
+          menuItemId: itemId,
+        },
+      },
+    });
+
+    if (existing) {
+      await prisma.favorite.delete({ where: { id: existing.id } });
+    } else {
+      await prisma.favorite.create({
+        data: {
+          ownerKey: req.ownerKey,
+          userId,
+          menuItemId: itemId,
+        },
+      });
+    }
+
+    const allFavs = await prisma.favorite.findMany({
+      where: { ownerKey: req.ownerKey },
+      select: { menuItemId: true },
+    });
+
+    res.json({ favorites: allFavs.map((f) => f.menuItemId) });
+  } catch (err) {
+    console.error('Toggle favorite error:', err);
+    res.status(500).json({ error: 'Failed to toggle favorite' });
   }
-  db.set(path, updated).write();
-  res.json({ favorites: updated });
 });
 
 module.exports = router;
