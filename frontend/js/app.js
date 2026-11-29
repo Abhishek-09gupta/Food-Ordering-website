@@ -52,6 +52,7 @@ let restaurants = [];
 let menuItems = [];
 let favoriteIds = new Set();
 let cartData = { items: [], totals: { subtotal: 0, deliveryFee: 0, tax: 0, total: 0 } };
+const failedHeroImages = new Set();
 
 let uiState = { activeCategory: 'all', search: '', showingFavoritesOnly: false };
 
@@ -72,10 +73,25 @@ function renderHeroCarousel() {
   const heroImages = Array.isArray(window.heroImages) ? window.heroImages.filter(Boolean) : [];
   if (heroImages.length) {
     const idx = Math.floor(Date.now() / 2500) % heroImages.length;
-    container.innerHTML = `<img src="${heroImages[idx]}" alt="Featured dish" loading="eager">`;
+    const imageSrc = [...heroImages.slice(idx), ...heroImages.slice(0, idx)]
+      .find((src) => !failedHeroImages.has(src));
+    if (imageSrc) {
+      const image = document.createElement('img');
+      image.src = imageSrc;
+      image.alt = 'Featured dish';
+      image.loading = 'eager';
+      image.onerror = () => {
+        failedHeroImages.add(imageSrc);
+        if (container.contains(image)) renderHeroCarousel();
+      };
+      container.replaceChildren(image);
+      return;
+    }
+  }
+  if (!heroImages.length || heroImages.every((src) => failedHeroImages.has(src))) {
+    container.innerHTML = `<div class="hero-placeholder" style="display:grid;place-items:center;height:100%;font-size:3rem;">🍽️</div>`;
     return;
   }
-  container.innerHTML = `<div class="hero-placeholder" style="display:grid;place-items:center;height:100%;font-size:3rem;">🍽️</div>`;
 }
 
 /* ---------------- RENDER: CATEGORIES ---------------- */
@@ -144,7 +160,8 @@ async function renderPopular() {
   const row = document.getElementById('popularRow');
   try {
     const items = await api('/menu?popular=true');
-    window.heroImages = (items || []).slice(0, 4).map((item) => item.image || item.image_url || item.img || item.strMealThumb).filter(Boolean);
+    window.heroImages = (items || []).slice(0, 3).map((item) => item.image || item.image_url || item.img || item.strMealThumb).filter(Boolean);
+    failedHeroImages.clear();
     renderHeroCarousel();
     row.innerHTML = items.slice(0, 4).map(foodCardHTML).join('');
     attachCardEvents(row);
